@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Half Marathon Sub-2 Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one hero result panel on top, controls and week-by-week chart below, all driven by one model function. */
+:root {
+  --bg: #07080d;
+  --panel: #12141b;
+  --panel-2: #181b24;
+  --line: #262a36;
+  --text: #f4f5f8;
+  --muted: #9aa1b2;
+  --accent: #4fb8d8;
+  --good: #4fd6a0;
+  --bad: #ff7a8a;
+  --warn: #f6c453;
+  --violet: #9aa2ff;
+  --display: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--display); }
+body { padding: 24px 16px 48px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; gap: 10px; align-items: center; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 14px; color: var(--muted); font-weight: 600; }
+.chip b { font-family: var(--mono); color: var(--accent); font-weight: 500; }
+h1 { margin: 14px 0 0; font-size: clamp(32px, 4.4vw, 48px); letter-spacing: -0.03em; line-height: 1.05; font-weight: 800; text-wrap: balance; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.seg { display: inline-flex; padding: 4px; gap: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.seg button { border: 0; background: transparent; padding: 9px 16px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #04222c; }
+.btn { border: 1px solid var(--line); background: var(--panel); padding: 11px 18px; border-radius: 14px; font-weight: 700; font-size: 14px; }
+.btn:hover { background: var(--panel-2); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; padding: 32px; border-radius: 28px; border: 1px solid var(--line); transition: background .3s, border-color .3s; }
+.hero[data-met="false"] { border-color: #5a2430; background: radial-gradient(120% 120% at 100% 100%, #2a1018 0%, var(--panel) 60%); }
+.hero[data-met="true"] { border-color: #1f5a46; background: radial-gradient(120% 120% at 100% 100%, #0d2a21 0%, var(--panel) 60%); }
+.finish { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-width: 0; }
+.finish .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.eyebrow { letter-spacing: .18em; text-transform: uppercase; font-size: 13px; font-weight: 800; color: var(--muted); }
+.badge { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; border: 1px solid; }
+.badge { white-space: nowrap; }
+.hero[data-met="false"] .badge { color: var(--bad); border-color: #5a2430; background: #2a1219; }
+.hero[data-met="true"] .badge { color: var(--good); border-color: #1f5a46; background: #0e2a21; }
+.big { font-family: var(--mono); font-weight: 700; font-size: clamp(44px, 8vw, 104px); letter-spacing: -0.04em; line-height: 1; white-space: nowrap; }
+.big small { font-size: .55em; margin: 0 .12em 0 .02em; color: var(--muted); font-weight: 500; }
+.goal { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; color: var(--muted); font-size: 16px; }
+.goal b { font-family: var(--mono); color: var(--text); }
+.goal .gap { font-family: var(--mono); }
+.hero[data-met="false"] .gap { color: var(--bad); }
+.hero[data-met="true"] .gap { color: var(--good); }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.tile { background: rgba(10,11,16,.55); border: 1px solid var(--line); border-radius: 22px; padding: 20px 22px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tile .label { font-weight: 700; color: #d5d9e4; display: flex; justify-content: space-between; }
+.tile .val { font-family: var(--mono); font-weight: 700; font-size: clamp(30px, 4vw, 48px); letter-spacing: -0.03em; line-height: 1.1; }
+.tile .val small { font-size: .38em; color: var(--muted); font-weight: 500; margin-left: 4px; letter-spacing: 0; }
+.tile .sub { color: var(--muted); font-size: 14px; }
+.c-accent { color: var(--accent); } .c-good { color: var(--good); } .c-violet { color: var(--violet); } .c-warn { color: var(--warn); }
+
+.lower { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.lower > .card:first-child { position: sticky; top: 16px; }
+.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.vs .k { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
+.vs b { font-family: var(--mono); font-size: clamp(22px, 2.8vw, 32px); letter-spacing: -.02em; }
+.vs b small { font-size: .5em; color: var(--muted); font-weight: 500; margin-left: 3px; }
+.meter { height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; margin: 6px 0 2px; }
+.meter i { display: block; height: 100%; border-radius: 999px; transition: width .25s; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 24px; min-width: 0; }
+.card h2 { margin: 0 0 18px; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
+.ctrl { padding: 14px 0; border-top: 1px solid var(--line); }
+.ctrl:first-of-type { border-top: 0; padding-top: 0; }
+.ctrl .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.ctrl label, .ctrl .name { font-weight: 700; font-size: 15px; }
+.ctrl output { font-family: var(--mono); font-weight: 700; color: var(--accent); font-size: 15px; white-space: nowrap; }
+.ctrl .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+.tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tiers button { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 8px 4px; font-weight: 700; font-size: 13px; color: var(--muted); }
+.tiers button[aria-pressed="true"] { background: var(--warn); color: #2a1f00; border-color: var(--warn); }
+.toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.toggle .t { font-weight: 700; font-size: 15px; }
+.toggle .d { color: var(--muted); font-size: 13px; }
+.sw { position: relative; flex: none; width: 48px; height: 28px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); padding: 0; transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .2s, background .2s; }
+.sw[aria-checked="true"] { background: #14485a; border-color: var(--accent); }
+.sw[aria-checked="true"]::after { transform: translateX(20px); background: var(--accent); }
+
+.charts { display: flex; flex-direction: column; gap: 24px; }
+.chart-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+.chart-title h2 { margin: 0; }
+.legend { display: flex; gap: 16px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+
+.export { display: none; }
+.export.open { display: block; }
+.export textarea { width: 100%; min-height: 240px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 14px; font-family: var(--mono); font-size: 13px; resize: vertical; }
+.note { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+body { background: radial-gradient(900px 500px at 85% -10%, rgba(79,184,216,.10), transparent 60%), radial-gradient(700px 400px at 0% 0%, rgba(154,162,255,.07), transparent 60%), var(--bg); background-attachment: fixed; }
+.gauge { margin-top: 6px; }
+.gauge text { font-size: 11px; }
+.sec-h { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.sec-h h2 { margin: 0; }
+.sec-h p { margin: 0; color: var(--muted); font-size: 14px; }
+.cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.opt { position: relative; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: 18px; padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 6px; transition: transform .15s, border-color .15s; }
+.opt:hover:not(:disabled) { transform: translateY(-2px); border-color: #3a4052; }
+.opt:disabled { cursor: default; opacity: .55; }
+.opt[data-cur="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.opt .n { font-weight: 800; font-size: 14px; color: #d5d9e4; }
+.opt .t { font-family: var(--mono); font-weight: 700; font-size: 22px; letter-spacing: -.02em; }
+.opt .g { font-family: var(--mono); font-size: 13px; font-weight: 500; }
+.opt .g.ok { color: var(--good); } .opt .g.no { color: var(--bad); }
+.opt .a { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.opt .tag { position: absolute; top: 12px; right: 12px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; font-weight: 800; background: var(--warn); color: #2a1f00; padding: 3px 8px; border-radius: 999px; }
+.sens { display: flex; flex-direction: column; gap: 12px; }
+.sens .r { display: grid; grid-template-columns: 170px 1fr 64px; gap: 12px; align-items: center; font-size: 14px; font-weight: 600; }
+.sens .bar { height: 12px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.sens .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2f8aa8, var(--accent)); transition: width .25s; }
+.sens .v { font-family: var(--mono); text-align: right; color: var(--good); font-weight: 700; font-size: 13px; }
+.sens .v.zero { color: var(--muted); }
+.tbl { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding: 0 12px 10px; font-weight: 800; }
+td { padding: 11px 12px; border-top: 1px solid var(--line); }
+td.m { font-family: var(--mono); }
+.ph { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--line); }
+.ph.Build { color: var(--accent); } .ph.Recovery { color: var(--warn); } .ph.Peak { color: var(--violet); border-color: var(--violet); } .ph.Taper { color: var(--good); }
+tr.race td { background: rgba(79,214,160,.06); font-weight: 700; }
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1fr; padding: 22px; }
+  .lower { grid-template-columns: 1fr; }
+  .lower > .card:first-child { position: static; }
+  .sens .r { grid-template-columns: 120px 1fr 56px; }
+}
+@media (max-width: 480px) {
+  .tiles { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="chip"><span><span id="chipWk">10</span>-Week Sub-2 Progression Model</span> <span>&bull;</span> <b id="chipDist">HM 13.1m / 21.1k</b></div>
+      <h1>Half Marathon Sub-2 Simulator</h1>
+    </div>
+    <div class="actions">
+      <div class="seg" role="group" aria-label="Units">
+        <button id="uMi" aria-pressed="true">Miles (/mi)</button>
+        <button id="uKm" aria-pressed="false">Kilometers (/km)</button>
+      </div>
+      <button class="btn" id="exportBtn">Export Plan</button>
+      <button class="btn" id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <section class="hero" id="hero" data-met="false" aria-live="polite">
+    <div class="finish">
+      <div class="row">
+        <span class="eyebrow">Projected finish time</span>
+        <span class="badge" id="badge">Target Not Met</span>
+      </div>
+      <div class="big" id="finish">2h 02m 28s</div>
+      <svg class="gauge" id="gauge" viewBox="0 0 560 70" role="img" aria-label="Projected finish compared with the sub-2 target"></svg>
+      <div class="goal">
+        <span>Target Goal: <b>1h 59m 59s</b></span><span>&bull;</span>
+        <span class="gap" id="gap">+149s remaining to shave</span>
+      </div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">Race Day Pace</div><div class="val c-accent" id="tPace">9:21<small>/mi</small></div><div class="sub" id="tPaceSub">Target: 9:09/mi</div></div>
+      <div class="tile"><div class="label">Pace Reduction</div><div class="val c-good" id="tRed">&minus;84.5<small>s/mi</small></div><div class="sub" id="tRedSub">Over 10 Weeks</div></div>
+      <div class="tile"><div class="label">Peak Long Run</div><div class="val c-violet" id="tLong">12.0<small>mi</small></div><div class="sub" id="tLongSub">Week 8 Peak</div></div>
+      <div class="tile"><div class="label">Speed Tier</div><div class="val c-warn" id="tTier" style="font-size:clamp(26px,3.2vw,38px)">Tier 2</div><div class="sub" id="tTierSub">Lactate Threshold</div></div>
+      <div class="tile verdict" style="grid-column:1/-1">
+        <div class="label">Pace to shave each week</div>
+        <div class="vs" id="vNeed"></div><div class="meter"><i id="vMeter"></i></div>
+        <div class="sub" id="vText"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Plan comparison">
+    <div class="sec-h"><h2>Which plan wins?</h2><p>Each card changes one thing about your current plan. Pick one to apply it.</p></div>
+    <div class="cmp" id="cmp"></div>
+  </section>
+
+  <section class="lower">
+    <div class="card" aria-label="Training inputs">
+      <h2>Adjust your training</h2>
+
+      <div class="ctrl">
+        <div class="top"><label for="weeks">Weeks until race day</label><output id="weeksO"></output></div>
+        <input type="range" id="weeks" min="4" max="20" step="1" value="10">
+        <div class="hint">Try postponing the race to see what you can relax.</div>
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><label for="base">Current half-marathon pace</label><output id="baseO"></output></div>
+        <input type="range" id="base" min="540" max="780" step="5" value="660">
+        <div class="hint">Your realistic pace today. A slower start leaves more room to improve.</div>
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><label for="runs">Runs per week (one is speed work)</label><output id="runsO"></output></div>
+        <input type="range" id="runs" min="3" max="6" step="1" value="4">
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><label for="startLong">Current long run</label><output id="startLongO"></output></div>
+        <input type="range" id="startLong" min="3" max="10" step="0.5" value="6">
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><label for="inc">Long run build per week</label><output id="incO"></output></div>
+        <input type="range" id="inc" min="0.25" max="1.25" step="0.05" value="0.75">
+        <div class="hint">Builds until two weeks before race day, capped at 14 miles.</div>
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><label for="cons">Plan consistency</label><output id="consO"></output></div>
+        <input type="range" id="cons" min="50" max="100" step="1" value="90">
+        <div class="hint">Share of planned sessions you actually complete.</div>
+      </div>
+
+      <div class="ctrl">
+        <div class="top"><span class="name" id="tierName">Speed work</span><output id="tierO"></output></div>
+        <div class="tiers" role="group" aria-labelledby="tierName" id="tiers"></div>
+      </div>
+
+      <div class="toggle"><div><div class="t">Strength training</div><div class="d">Two short sessions a week</div></div><button class="sw" role="switch" aria-checked="true" aria-label="Strength training" id="swStrength"></button></div>
+      <div class="toggle"><div><div class="t">Two-week taper</div><div class="d">Cut volume before race day</div></div><button class="sw" role="switch" aria-checked="true" aria-label="Two-week taper" id="swTaper"></button></div>
+      <div class="toggle"><div><div class="t">Recovery weeks</div><div class="d">Lighter weeks 4 and 7</div></div><button class="sw" role="switch" aria-checked="true" aria-label="Recovery weeks" id="swRecovery"></button></div>
+    </div>
+
+    <div class="charts">
+      <div class="card">
+        <div class="chart-title"><h2>Projected race pace by week</h2>
+          <div class="legend"><span><i style="color:var(--accent)"></i>Your pace</span><span><i style="color:var(--good);border-top-style:dashed"></i>Sub-2 pace</span></div></div>
+        <svg id="paceChart" viewBox="0 0 640 260" role="img" aria-label="Projected pace per week against the sub-2 target pace"></svg>
+      </div>
+      <div class="card">
+        <div class="chart-title"><h2>Long run by week</h2><div class="legend"><span id="longLegend">miles</span></div></div>
+        <svg id="longChart" viewBox="0 0 640 200" role="img" aria-label="Long run distance per week"></svg>
+      </div>
+      <div class="card">
+        <div class="sec-h"><h2>What moves your finish most</h2><p>Seconds saved per change</p></div>
+        <div class="sens" id="sens"></div>
+      </div>
+      <div class="card export" id="exportCard">
+        <h2>Plan export</h2>
+        <textarea id="exportText" readonly aria-label="Plan text"></textarea>
+        <p class="note" id="exportNote">Select the text to copy it.</p>
+      </div>
+      <p class="note"><b>Footnote:</b> all starting numbers here are fictional and illustrative. They are not a real training log.</p>
+      <p class="note">Model note: this is a simple planning estimate, not a prediction. Pace gain comes from speed work, volume, long runs, strength, taper and recovery, scaled by consistency and by how much room your current pace leaves to improve. Gains follow a diminishing curve across the 10 weeks.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Week-by-week plan">
+    <div class="sec-h"><h2>Week-by-week plan</h2><p id="tblSub"></p></div>
+    <div class="tbl"><table><thead><tr><th>Week</th><th>Phase</th><th>Speed session</th><th>Easy runs</th><th>Long run</th><th>Race-pace target</th></tr></thead><tbody id="tbody"></tbody></table></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var HM_MI = 13.1094, KM_PER_MI = 1.609344, TARGET_S = 7199;
+  var TARGET_PACE = TARGET_S / HM_MI;            // s per mile
+  var TIERS = [
+    { name: "Tier 0", desc: "Easy running only", gain: 8 },
+    { name: "Tier 1", desc: "Tempo runs", gain: 22 },
+    { name: "Tier 2", desc: "Lactate Threshold", gain: 38 },
+    { name: "Tier 3", desc: "VO2max Intervals", gain: 46 }
+  ];
+  var DEFAULTS = { weeks: 10, base: 660, runs: 3, startLong: 6, inc: 0.75, cons: 90, tier: 2, strength: true, taper: true, recovery: true, km: false };
+  var MAX_LONG = 14;       // miles: long runs plateau here for half-marathon training
+  var K = 1.304;           // calibration: defaults give about 84.5 s/mi over 10 weeks
+  var state = Object.assign({}, DEFAULTS);
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function longRunPlan(s) {
+    var W = s.weeks, peakWeek = W - 2, out = [];
+    var peak = Math.min(MAX_LONG, s.startLong + s.inc * peakWeek);
+    for (var w = 1; w <= W; w++) {
+      var v = Math.min(MAX_LONG, s.startLong + s.inc * Math.min(w, peakWeek));
+      if (s.recovery && (w === 4 || w === 7)) v *= 0.75;
+      if (s.taper && w === W - 1) v = peak * 0.7;
+      if (s.taper && w === W) v = peak * 0.5;
+      out.push(v);
+    }
+    return out;
+  }
+
+  function model(s) {
+    var W = s.weeks, peak = Math.min(MAX_LONG, s.startLong + s.inc * (W - 2));
+    var raw = TIERS[s.tier].gain + 8 * (s.runs - 3) + 2 * Math.max(0, peak - 6)
+            + (s.strength ? 6 : 0) + (s.taper ? 5 : 0) + (s.recovery ? 3 : 0);
+    var headroom = Math.max(0.2, (s.base - 480) / 165);
+    var curve = function (w) { return (1 - Math.exp(-w / 4)) / (1 - Math.exp(-10 / 4)); };
+    var gain = raw * (s.cons / 100) * headroom * K * curve(W);
+    var paces = [];
+    for (var w = 0; w <= W; w++) paces.push(s.base - gain * curve(w) / curve(W));
+    var racePace = paces[W];
+    var finish = Math.round(racePace * HM_MI);
+    var needTotal = Math.max(0, s.base - TARGET_PACE);
+    return { gain: gain, racePace: racePace, finish: finish, peak: peak, paces: paces, longs: longRunPlan(s),
+             met: finish <= TARGET_S, needPerWeek: needTotal / W, planPerWeek: gain / W };
+  }
+
+  function minConsistency() {
+    for (var c = 50; c <= 100; c++) { if (model(Object.assign({}, state, { cons: c })).met) return c; }
+    return null;
+  }
+
+  var SESSIONS = ["6 x 20s strides", "2 x 10 min tempo", "3 x 8 min threshold", "5 x 800m intervals"];
+  var curFinish = null, tweenId = 0;
+
+  function mod(part) { return model(Object.assign({}, state, part)); }
+
+  function tween(el, to) {
+    cancelAnimationFrame(tweenId);
+    if (curFinish === null || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { curFinish = to; el.textContent = fmtHMS(to); return; }
+    var from = curFinish, t0 = null;
+    function step(t) {
+      if (t0 === null) t0 = t;
+      var k = Math.min(1, (t - t0) / 260), e = 1 - Math.pow(1 - k, 3);
+      curFinish = Math.round(from + (to - from) * e);
+      el.textContent = fmtHMS(curFinish);
+      if (k < 1) tweenId = requestAnimationFrame(step);
+    }
+    tweenId = requestAnimationFrame(step);
+  }
+
+  function drawGauge(m) {
+    var svg = $("gauge"); svg.innerHTML = "";
+    var lo = Math.min(6600, m.finish - 240), hi = Math.max(8100, m.finish + 240), W = 560, L = 10, R = 10, y = 34;
+    var x = function (t) { return L + (W - L - R) * Math.min(1, Math.max(0, (t - lo) / (hi - lo))); };
+    svg.appendChild(svgEl("rect", { x: L, y: y - 6, width: x(TARGET_S) - L, height: 12, rx: 6, fill: "#14483a" }));
+    svg.appendChild(svgEl("rect", { x: x(TARGET_S), y: y - 6, width: W - R - x(TARGET_S), height: 12, rx: 6, fill: "#4a1d28" }));
+    svg.appendChild(svgEl("line", { x1: x(TARGET_S), x2: x(TARGET_S), y1: y - 14, y2: y + 14, stroke: "#f4f5f8", "stroke-width": 2 }));
+    svg.appendChild(svgEl("text", { x: x(TARGET_S), y: 11, "text-anchor": "middle", style: "fill:#f4f5f8" }, "Sub-2  1:59:59"));
+    svg.appendChild(svgEl("text", { x: L, y: 62 }, "Faster"));
+    svg.appendChild(svgEl("text", { x: W - R, y: 62, "text-anchor": "end" }, "Slower"));
+    var c = m.met ? "#4fd6a0" : "#ff7a8a";
+    svg.appendChild(svgEl("circle", { cx: x(m.finish), cy: y, r: 9, fill: c, stroke: "#07080d", "stroke-width": 3 }));
+    var gx = x(m.finish), anchor = gx > W - 90 ? "end" : "middle";
+    svg.appendChild(svgEl("text", { x: gx, y: 62, "text-anchor": anchor, style: "fill:" + c + ";font-weight:700" }, "You  " + fmtHMS(m.finish).replace(/ /g, "")));
+  }
+
+  function gapText(f) { return f <= TARGET_S ? "\u2212" + (TARGET_S - f) + "s under goal" : "+" + (f - TARGET_S) + "s over goal"; }
+
+  var SCEN = [
+    { n: "Current plan", p: null },
+    { n: "+1 run a week", p: function (s) { return s.runs < 6 ? { runs: s.runs + 1 } : null; } },
+    { n: "+3 weeks", p: function (s) { return s.weeks < 20 ? { weeks: Math.min(20, s.weeks + 3) } : null; } },
+    { n: "Tier 3 speed work", p: function (s) { return s.tier < 3 ? { tier: 3 } : null; } },
+    { n: "All three", p: function (s) { return (s.runs < 6 || s.weeks < 20 || s.tier < 3) ? { runs: Math.min(6, s.runs + 1), weeks: Math.min(20, s.weeks + 3), tier: 3 } : null; } }
+  ];
+  var scenParts = [];
+
+  function drawCompare(m) {
+    var rows = SCEN.map(function (sc, i) {
+      var part = sc.p ? sc.p(state) : {};
+      var r = part ? mod(part) : null;
+      scenParts[i] = part;
+      return { sc: sc, r: r, cur: i === 0 };
+    });
+    var best = Infinity;
+    rows.forEach(function (x) { if (x.r && !x.cur && x.r.finish < best) best = x.r.finish; });
+    $("cmp").innerHTML = rows.map(function (x, i) {
+      if (!x.r) return '<button class="opt" disabled><span class="n">' + x.sc.n + '</span><span class="t">At max</span><span class="g">Nothing left to add</span></button>';
+      var ok = x.r.finish <= TARGET_S;
+      return '<button class="opt" data-i="' + i + '" data-cur="' + x.cur + '"' + (x.cur ? " disabled" : "") + '>' +
+        (!x.cur && x.r.finish === best ? '<span class="tag">Fastest</span>' : "") +
+        '<span class="n">' + x.sc.n + '</span><span class="t">' + fmtHMS(x.r.finish) + '</span>' +
+        '<span class="g ' + (ok ? "ok" : "no") + '">' + gapText(x.r.finish) + '</span>' +
+        '<span class="a">' + (x.cur ? "Your settings" : "Apply") + '</span></button>';
+    }).join("");
+  }
+
+  function drawSens(m) {
+    var L = [
+      { n: "+3 weeks", p: { weeks: Math.min(20, state.weeks + 3) } },
+      { n: "+1 run a week", p: { runs: Math.min(6, state.runs + 1) } },
+      { n: "Next speed tier", p: { tier: Math.min(3, state.tier + 1) } },
+      { n: "+5% consistency", p: { cons: Math.min(100, state.cons + 5) } },
+      { n: "Faster long-run build", p: { inc: Math.min(1.25, state.inc + 0.25) } },
+      { n: "Strength training", p: { strength: true } },
+      { n: "Two-week taper", p: { taper: true } },
+      { n: "Recovery weeks", p: { recovery: true } }
+    ].map(function (l) { return { n: l.n, d: Math.max(0, m.finish - mod(l.p).finish) }; })
+     .sort(function (a, b) { return b.d - a.d; });
+    var top = Math.max(1, L[0].d);
+    $("sens").innerHTML = L.map(function (l) {
+      return '<div class="r"><span>' + l.n + '</span><div class="bar"><i style="width:' + (100 * l.d / top) + '%"></i></div><span class="v' + (l.d ? "" : " zero") + '">' + (l.d ? "\u2212" + l.d + "s" : "in use") + '</span></div>';
+    }).join("");
+  }
+
+  function drawTable(m, km) {
+    var W = state.weeks, u = km ? "/km" : "/mi", d = km ? "km" : "mi", rows = "";
+    for (var w = 1; w <= W; w++) {
+      var ph = (state.taper && w > W - 2) ? "Taper" : (state.recovery && (w === 4 || w === 7)) ? "Recovery" : (w === W - 2) ? "Peak" : "Build";
+      var spd = ph === "Taper" || ph === "Recovery" ? "Light: " + SESSIONS[0] : SESSIONS[state.tier];
+      rows += '<tr><td class="m">' + w + '</td><td><span class="ph ' + ph + '">' + ph + '</span></td><td>' + spd + '</td><td class="m">' + fmtPace(m.paces[w] + 75, km) + u + '</td><td class="m">' + dist(m.longs[w - 1], km) + ' ' + d + '</td><td class="m">' + fmtPace(m.paces[w], km) + u + '</td></tr>';
+    }
+    rows += '<tr class="race"><td class="m">Race</td><td colspan="4">Half marathon, 13.1 mi / 21.1 km</td><td class="m">' + fmtPace(m.racePace, km) + u + '</td></tr>';
+    $("tbody").innerHTML = rows;
+    $("tblSub").textContent = "Easy runs are about 75 s " + u + " slower than that week's pace target.";
+  }
+
+  function syncInputs() {
+    ["weeks", "base", "runs", "startLong", "inc", "cons"].forEach(function (k) { $(k).value = state[k]; });
+  }
+
+  function fmtPace(secPerMi, km) {
+    var s = km ? secPerMi / KM_PER_MI : secPerMi;
+    var r = Math.round(s), m = Math.floor(r / 60), sec = r % 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function fmtHMS(t) { return Math.floor(t / 3600) + "h " + pad(Math.floor(t % 3600 / 60)) + "m " + pad(t % 60) + "s"; }
+  function dist(mi, km) { return (km ? mi * KM_PER_MI : mi).toFixed(1); }
+
+  function svgEl(tag, attrs, text) {
+    var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function drawPace(m, km) {
+    var svg = $("paceChart"); svg.innerHTML = "";
+    var L = 52, R = 16, T = 14, B = 34, W_VB = 640, H = 260, iw = W_VB - L - R, ih = H - T - B;
+    var all = m.paces.concat([TARGET_PACE]);
+    var lo = Math.floor((Math.min.apply(null, all) - 8) / 15) * 15;
+    var hi = Math.ceil((Math.max.apply(null, all) + 8) / 15) * 15;
+    var W = state.weeks, x = function (w) { return L + iw * w / W; };
+    var y = function (p) { return T + ih * (p - lo) / (hi - lo); };
+    var steps = 4;
+    for (var i = 0; i <= steps; i++) {
+      var p = lo + (hi - lo) * i / steps, yy = y(p);
+      svg.appendChild(svgEl("line", { x1: L, x2: W_VB - R, y1: yy, y2: yy, stroke: "#262a36", "stroke-width": 1 }));
+      svg.appendChild(svgEl("text", { x: L - 8, y: yy + 4, "text-anchor": "end" }, fmtPace(p, km)));
+    }
+    for (var w = 0; w <= W; w += (W > 12 ? 4 : 2)) svg.appendChild(svgEl("text", { x: x(w), y: H - 12, "text-anchor": "middle" }, "Wk " + w));
+    svg.appendChild(svgEl("line", { x1: L, x2: W_VB - R, y1: y(TARGET_PACE), y2: y(TARGET_PACE), stroke: "#4fd6a0", "stroke-width": 2, "stroke-dasharray": "6 5" }));
+    svg.appendChild(svgEl("text", { x: W_VB - R, y: y(TARGET_PACE) - 7, "text-anchor": "end", style: "fill:#4fd6a0" }, "Sub-2 " + fmtPace(TARGET_PACE, km)));
+    var pts = m.paces.map(function (p, w) { return x(w) + "," + y(p); });
+    svg.appendChild(svgEl("polygon", { points: L + "," + (T + ih) + " " + pts.join(" ") + " " + x(W) + "," + (T + ih), fill: "#4fb8d8", "fill-opacity": 0.1 }));
+    svg.appendChild(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "#4fb8d8", "stroke-width": 3, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    var hov = svgEl("g", { style: "display:none;pointer-events:none" });
+    var hl = svgEl("line", { y1: T, y2: T + ih, stroke: "#9aa1b2", "stroke-width": 1, "stroke-dasharray": "3 3" });
+    var hd = svgEl("circle", { r: 5, fill: "#f4f5f8" });
+    var hb = svgEl("rect", { width: 112, height: 22, rx: 6, fill: "#262a36" });
+    var ht = svgEl("text", { style: "fill:#f4f5f8;font-weight:700" });
+    [hl, hd, hb, ht].forEach(function (n) { hov.appendChild(n); });
+    var hit = svgEl("rect", { x: L, y: T, width: iw, height: ih, fill: "transparent" });
+    hit.addEventListener("pointermove", function (ev) {
+      var r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W_VB / r.width;
+      var wk = Math.max(0, Math.min(W, Math.round((px - L) / iw * W)));
+      var cx = x(wk), cy = y(m.paces[wk]);
+      hl.setAttribute("x1", cx); hl.setAttribute("x2", cx); hd.setAttribute("cx", cx); hd.setAttribute("cy", cy);
+      var bx = cx > W_VB - 140 ? cx - 120 : cx + 8;
+      hb.setAttribute("x", bx); hb.setAttribute("y", Math.max(T, cy - 30));
+      ht.setAttribute("x", bx + 8); ht.setAttribute("y", Math.max(T, cy - 30) + 15);
+      ht.textContent = "Wk " + wk + "  " + fmtPace(m.paces[wk], km) + (km ? "/km" : "/mi");
+      hov.style.display = "";
+    });
+    hit.addEventListener("pointerleave", function () { hov.style.display = "none"; });
+    svg.appendChild(svgEl("circle", { cx: x(0), cy: y(m.paces[0]), r: 4, fill: "#4fb8d8" }));
+    svg.appendChild(svgEl("circle", { cx: x(W), cy: y(m.racePace), r: 6, fill: m.met ? "#4fd6a0" : "#4fb8d8", stroke: "#07080d", "stroke-width": 2 }));
+    var endAnchor = "end";
+    svg.appendChild(svgEl("text", { x: x(W) - 10, y: y(m.racePace) + (m.racePace > TARGET_PACE ? 20 : -12), "text-anchor": endAnchor, style: "fill:#f4f5f8;font-weight:700" }, fmtPace(m.racePace, km) + (km ? "/km" : "/mi")));
+    svg.appendChild(svgEl("text", { x: x(0) + 8, y: y(m.paces[0]) - 10, style: "fill:#f4f5f8" }, fmtPace(m.paces[0], km)));
+    svg.appendChild(hit); svg.appendChild(hov);
+  }
+
+  function drawLong(m, km) {
+    var svg = $("longChart"); svg.innerHTML = "";
+    var L = 40, R = 16, T = 12, B = 30, W_VB = 640, H = 200, iw = W_VB - L - R, ih = H - T - B;
+    var vals = m.longs.map(function (v) { return km ? v * KM_PER_MI : v; });
+    var top = Math.ceil(Math.max.apply(null, vals) / 5) * 5;
+    var W = state.weeks, bw = iw / W;
+    for (var i = 0; i <= 2; i++) {
+      var v = top * i / 2, yy = T + ih - ih * v / top;
+      svg.appendChild(svgEl("line", { x1: L, x2: W_VB - R, y1: yy, y2: yy, stroke: "#262a36" }));
+      svg.appendChild(svgEl("text", { x: L - 8, y: yy + 4, "text-anchor": "end" }, v % 1 ? v.toFixed(1) : String(v)));
+    }
+    var maxV = Math.max.apply(null, vals);
+    vals.forEach(function (v, i) {
+      var h = ih * v / top, bx = L + bw * i + bw * 0.18;
+      svg.appendChild(svgEl("rect", { x: bx, y: T + ih - h, width: bw * 0.64, height: h, rx: 5, fill: v === maxV ? "#9aa2ff" : "#4b5088" }));
+      svg.appendChild(svgEl("text", { x: bx + bw * 0.32, y: H - 10, "text-anchor": "middle" }, String(i + 1)));
+      if (W <= 14 || v === maxV) svg.appendChild(svgEl("text", { x: bx + bw * 0.32, y: T + ih - h - 5, "text-anchor": "middle", style: v === maxV ? "fill:#f4f5f8;font-weight:700" : "" }, v.toFixed(1)));
+    });
+    $("longLegend").textContent = (km ? "kilometers" : "miles") + " per week, weeks 1 to " + W;
+  }
+
+  function planText(m, km) {
+    var u = km ? "/km" : "/mi", d = km ? "km" : "mi";
+    var lines = ["HALF MARATHON SUB-2 PLAN (" + state.weeks + " weeks)",
+      "Projected finish: " + fmtHMS(m.finish) + (m.met ? " (target met)" : " (" + (m.finish - TARGET_S) + "s over 1h 59m 59s)"),
+      "Race pace: " + fmtPace(m.racePace, km) + u + "  |  Sub-2 pace: " + fmtPace(TARGET_PACE, km) + u,
+      "Inputs: " + state.weeks + " weeks, start pace " + fmtPace(state.base, km) + u + ", " + state.runs + " runs/wk, " + TIERS[state.tier].name + " (" + TIERS[state.tier].desc + "), " + state.cons + "% consistency",
+      "Strength " + (state.strength ? "on" : "off") + ", taper " + (state.taper ? "on" : "off") + ", recovery weeks " + (state.recovery ? "on" : "off"),
+      "", "Week | Pace" + u + " | Long run (" + d + ")"];
+    for (var w = 1; w <= state.weeks; w++) lines.push(pad(w) + "   | " + fmtPace(m.paces[w], km) + "     | " + dist(m.longs[w - 1], km));
+    return lines.join("\n");
+  }
+
+  function render() {
+    var km = state.km, m = model(state), u = km ? "/km" : "/mi", d = km ? "km" : "mi";
+    $("uMi").setAttribute("aria-pressed", String(!km)); $("uKm").setAttribute("aria-pressed", String(km));
+    $("chipDist").textContent = "HM 13.1m / 21.1k";
+    $("hero").dataset.met = String(m.met);
+    $("badge").textContent = m.met ? "\u2713\u2002Target Met" : "\u2715\u2002Target Not Met";
+    tween($("finish"), m.finish);
+    $("gap").textContent = m.met ? (TARGET_S - m.finish) + "s of buffer under the goal" : "+" + (m.finish - TARGET_S) + "s remaining to shave";
+    $("tPace").innerHTML = fmtPace(m.racePace, km) + "<small>" + u + "</small>";
+    $("tPaceSub").textContent = "Target: " + fmtPace(TARGET_PACE, km) + u;
+    var red = km ? m.gain / KM_PER_MI : m.gain;
+    $("tRed").innerHTML = "−" + red.toFixed(1) + "<small>s" + u + "</small>";
+    $("chipWk").textContent = state.weeks;
+    $("tRedSub").textContent = "Over " + state.weeks + " Weeks";
+    $("weeksO").textContent = state.weeks + " weeks";
+    var needU = km ? m.needPerWeek / KM_PER_MI : m.needPerWeek, planU = km ? m.planPerWeek / KM_PER_MI : m.planPerWeek;
+    $("vNeed").innerHTML = '<div><span class="k">Needed</span><b class="c-warn">' + needU.toFixed(1) + '<small>s' + u + ' / wk</small></b></div><div><span class="k">Your plan delivers</span><b class="' + (m.met ? "c-good" : "c-accent") + '">' + planU.toFixed(1) + '<small>s' + u + ' / wk</small></b></div>';
+    var ratio = Math.min(1, m.planPerWeek / (m.needPerWeek || 1));
+    $("vMeter").style.width = (ratio * 100) + "%"; $("vMeter").style.background = m.met ? "#4fd6a0" : "#4fb8d8";
+    var mc = minConsistency(), txt;
+    if (m.met) txt = state.weeks + " weeks is enough with this plan. Your effort is " + (planU / (needU || 1)).toFixed(2) + "x what the goal needs.";
+    else if (mc) txt = state.weeks + " weeks is not enough at " + state.cons + "% consistency. Holding " + mc + "% would get you there.";
+    else txt = state.weeks + " weeks is not enough with these levers. Add weeks, another run per week or a higher speed tier.";
+    $("vText").textContent = txt;
+    $("tLongSub").textContent = "Week " + (state.weeks - 2) + " Peak";
+    $("tLong").innerHTML = dist(m.peak, km) + "<small>" + d + "</small>";
+    $("tTier").textContent = TIERS[state.tier].name;
+    $("tTierSub").textContent = TIERS[state.tier].desc;
+    $("baseO").textContent = fmtPace(state.base, km) + u;
+    $("runsO").textContent = state.runs + " days (" + (state.runs - 1) + " easy)";
+    $("startLongO").textContent = dist(state.startLong, km) + " " + d;
+    $("incO").textContent = "+" + dist(state.inc, km) + " " + d;
+    $("consO").textContent = state.cons + "%";
+    $("tierO").textContent = TIERS[state.tier].desc;
+    Array.prototype.forEach.call($("tiers").children, function (b, i) { b.setAttribute("aria-pressed", String(i === state.tier)); });
+    ["Strength", "Taper", "Recovery"].forEach(function (n) { $("sw" + n).setAttribute("aria-checked", String(state[n.toLowerCase()])); });
+    drawPace(m, km); drawLong(m, km); drawGauge(m); drawCompare(m); drawSens(m); drawTable(m, km);
+    if ($("exportCard").classList.contains("open")) $("exportText").value = planText(m, km);
+  }
+
+  TIERS.forEach(function (t, i) {
+    var b = document.createElement("button");
+    b.textContent = t.name; b.title = t.desc;
+    b.addEventListener("click", function () { state.tier = i; render(); });
+    $("tiers").appendChild(b);
+  });
+  [["weeks", "weeks"], ["base", "base"], ["runs", "runs"], ["startLong", "startLong"], ["inc", "inc"], ["cons", "cons"]].forEach(function (p) {
+    $(p[0]).addEventListener("input", function (e) { state[p[1]] = parseFloat(e.target.value); render(); });
+  });
+  ["Strength", "Taper", "Recovery"].forEach(function (n) {
+    $("sw" + n).addEventListener("click", function () { state[n.toLowerCase()] = !state[n.toLowerCase()]; render(); });
+  });
+  $("uMi").addEventListener("click", function () { state.km = false; render(); });
+  $("uKm").addEventListener("click", function () { state.km = true; render(); });
+  $("resetBtn").addEventListener("click", function () {
+    state = Object.assign({}, DEFAULTS);
+    syncInputs();
+    render();
+  });
+  $("exportBtn").addEventListener("click", function () {
+    var card = $("exportCard"); card.classList.add("open");
+    var text = planText(model(state), state.km);
+    $("exportText").value = text;
+    var note = $("exportNote");
+    var done = function () { note.textContent = "Copied to your clipboard."; };
+    var fail = function () { $("exportText").focus(); $("exportText").select(); note.textContent = "Clipboard unavailable here. The text is selected, so press Ctrl or Cmd + C."; };
+    try { navigator.clipboard.writeText(text).then(done, fail); } catch (e) { fail(); }
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+
+  $("cmp").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-i]");
+    if (!b || b.disabled) return;
+    var part = scenParts[+b.dataset.i];
+    if (part) { Object.assign(state, part); syncInputs(); render(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
